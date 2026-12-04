@@ -171,6 +171,15 @@ const ScrollableTabBar = createReactClass({
   // 用 (width - base)/2 补偿后，任意中间态与旧实现逐帧线性插值
   // left/width 的结果完全一致（等宽页签时 scaleX 恒定，退化为纯平移）。
   buildUnderlineStyle(scrollValue, tabCount, measureVersion) {
+    // 页签集为空（如 NearByPage 数据未回时）无下划线可画，直接零宽返回：
+    // 空 measurements 会走到 interpolate({inputRange:[],outputRange:[]}) 抛
+    // Invariant Violation「outputRange must have at least 2 elements」，
+    // release 下 Fabric mount 中断演化为 native 崩溃（7.10.0 附近客户打开即
+    // 崩，Sentry CRMPLUS-1J6K/2VG）。下方 measurements.length < tabCount 在
+    // tabCount === 0 时恒为 false，拦不住空数组，必须独立早退。
+    if (!tabCount) {
+      return { width: 0 };
+    }
     const measurements = this._tabsMeasurements.slice(0, tabCount);
     // 测量未就绪时下划线不可见（与旧实现零宽初始态一致），测量齐后重建节点
     if (!scrollValue || measurements.length < tabCount) {
