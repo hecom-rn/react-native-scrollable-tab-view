@@ -7,8 +7,17 @@ const {
   Text,
   View,
   Animated,
+  I18nManager,
 } = ReactNative;
 const Button = require('./Button');
+
+// 下划线平移插值区间。RTL：容器镜像后 `left:0` 被换到物理右端（下划线初始即对齐
+// 第一个页签），平移需取负方向（v=i 时移到第 i 个槽位）；LTR 保持原公式。
+// 注意入参是等分槽宽，scrollValue 为逻辑页值（index.js 已做逻辑化）。
+const buildUnderlineTranslateRange = (containerWidth, numberOfTabs, isRTL) => ({
+  inputRange: [0, 1],
+  outputRange: [0, (isRTL ? -1 : 1) * (containerWidth / numberOfTabs)],
+});
 
 const DefaultTabBar = createReactClass({
   propTypes: {
@@ -18,7 +27,7 @@ const DefaultTabBar = createReactClass({
     backgroundColor: PropTypes.string,
     activeTextColor: PropTypes.string,
     inactiveTextColor: PropTypes.string,
-    textStyle: Text.propTypes.style,
+    textStyle: Text.propTypes?.style,
     tabStyle: ViewPropTypes.style,
     renderTab: PropTypes.func,
     underlineStyle: ViewPropTypes.style,
@@ -68,10 +77,9 @@ const DefaultTabBar = createReactClass({
       left: 0,
     };
 
-    const translateX = this.props.scrollValue.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0,  containerWidth / numberOfTabs],
-    });
+    const translateX = this.props.scrollValue.interpolate(
+      buildUnderlineTranslateRange(containerWidth, numberOfTabs, I18nManager.isRTL)
+    );
     return (
       <View style={[styles.tabs, {backgroundColor: this.props.backgroundColor, }, this.props.style, ]}>
         {this.props.tabs.map((name, page) => {
@@ -115,3 +123,4 @@ const styles = StyleSheet.create({
 });
 
 module.exports = DefaultTabBar;
+module.exports.buildUnderlineTranslateRange = buildUnderlineTranslateRange;

@@ -10,10 +10,14 @@ const {
   Text,
   Platform,
   Dimensions,
+  I18nManager,
 } = ReactNative;
 const Button = require('./Button');
 
 const WINDOW_WIDTH = Dimensions.get('window').width;
+
+// RTL 适配仅 iOS 链路（Android 走 pager-view，页签条内 ScrollView 的 RTL 语义另行验证）
+const isRTLEnabled = () => Platform.OS === 'ios' && I18nManager.isRTL;
 
 const ScrollableTabBar = createReactClass({
   propTypes: {
@@ -125,6 +129,21 @@ const ScrollableTabBar = createReactClass({
       this._scrollView?.scrollTo({ x: newScrollX, y: 0, animated: false, });
     } else {
       const rightBoundScroll = this._tabContainerMeasurements.width - (this._containerMeasurements.width);
+      if (isRTLEnabled()) {
+        // RTL：页签条内容已镜像，测量 left 是物理坐标；换算逻辑坐标跑同一居中公式，
+        // 得「从内容 leading（右）端起算」的距离 d，再折回 LTR caller 域（rightBound-d，
+        // 原生 scrollTo 会把 caller 域镜像到 RTL 物理负域）
+        const contentWidth = this._tabContainerMeasurements.width;
+        const nextTabLeft = nextTabMeasurements ? nextTabMeasurements.left : 0;
+        const logicalTabOffset = contentWidth - tabOffset - tabWidth;
+        const logicalNextTabOffset = contentWidth - nextTabLeft - nextTabWidth;
+        let distance = logicalTabOffset + absolutePageOffset;
+        distance -= (containerWidth - (1 - pageOffset) * tabWidth - pageOffset * nextTabWidth) / 2;
+        distance = Math.max(0, Math.min(distance, rightBoundScroll));
+        const callerX = rightBoundScroll - distance;
+        this._scrollView?.scrollTo({ x: callerX, y: 0, animated: false, });
+        return;
+      }
       newScrollX = newScrollX > rightBoundScroll ? rightBoundScroll : newScrollX;
       this._scrollView?.scrollTo({ x: newScrollX, y: 0, animated: false, });
     }
@@ -196,8 +215,30 @@ const ScrollableTabBar = createReactClass({
     }
     const widths = measurements.map((m) => Math.max(m.width, 0.01));
     const base = Math.max(...widths);
+    // 下划线换算两端 RTL 都启用：静态 left:0 在两端同样被 Yoga swap 到物理右端
+    // （contentWidth-base），translateX 在两端都不被显示层取反——Android 上
+    // DefaultTabBar 走 RTL outputRange（buildUnderlineTranslateRange 直传
+    // I18nManager.isRTL）且四槽位全对，是「swap 相同 + tx 不取反」模型的唯一自洽
+    // 解释，故 iOS/Android 公式归一（下方 ltrOutput-(contentWidth-base) 两端通用）。
+    // 两端真正分叉的只有 updateTabPanel 的页签条 scrollTo（Android caller 域
+    // LTR 直通不需换算），那条路径仍由 isRTLEnabled（iOS 限定）区分。
+    const isRTL = I18nManager.isRTL;
+    // 下划线 absolute 定位的参照是页签内容容器（tabsContainer，宽=全部页签总宽）
+    const contentWidth = this._tabContainerMeasurements
+      ? this._tabContainerMeasurements.width
+      : 0;
+    // RTL：容器测量未就绪时无法换算镜像基准，与「测量未齐」同态（下划线不可见一帧）
+    if (isRTL && !contentWidth) {
+      return { width: 0 };
+    }
     let inputRange = measurements.map((_, i) => i);
-    let translateXOutput = measurements.map((m) => m.left + (m.width - base) / 2);
+    let translateXOutput = measurements.map((m) => {
+      const ltrOutput = m.left + (m.width - base) / 2;
+      // RTL：`left: 0` 被 Yoga 换到物理右端，下划线静态框左缘落在 contentWidth-base；
+      // 渲染左缘 = (contentWidth-base) + tx - (w_i-base)/2，对齐 slot 物理 left 需
+      // tx = left_i + (width_i-base)/2 - (contentWidth-base)
+      return isRTL ? ltrOutput - (contentWidth - base) : ltrOutput;
+    });
     let scaleXOutput = widths.map((w) => w / base);
     if (inputRange.length === 1) {
       // 单页签：插值节点要求至少两点，复制为等值两点（恒定位置与宽度）
